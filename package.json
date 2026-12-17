@@ -1,0 +1,9 @@
+{
+  "name": "bhakti-video-automation",
+  "version": "1.0.0",
+  "description": "Video generate and upload to cloudflare job",
+  "main": "publish-cloudflare.js",
+  "dependencies": {
+    "firebase-admin": "^12.0.0"
+  }
+}
