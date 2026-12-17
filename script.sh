@@ -33,46 +33,12 @@ fi
 export IMAGE_ENDPOINT="https://bhakti-media-bot.iemgurpreets.workers.dev${IMAGE_PATH}"
 echo "Selected Image Endpoint: $IMAGE_ENDPOINT"
 
-echo "⏱️ Getting Audio Duration..."
-duration=$(ffprobe -i media/audio/audio.mp3 -show_entries format=duration -v quiet -of csv="p=0")
-AUDIO_DURATION=${duration%.*}
-echo "Duration: $AUDIO_DURATION seconds"
-
-echo "🎞️ Generating Video Segments Dynamically..."
-total=0
-i=1
-> segments/list.txt
-
-BASE_SCALE="scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2"
-EFFECT_0="zoompan=z='min(zoom+0.002,1.3)':d=300:s=720x1280"
-EFFECT_1="zoompan=z='if(eq(on,1),1.3,zoom-0.002)':x='iw/2-(iw/zoom)/2':y='ih/2-(ih/zoom)/2':d=300:s=720x1280"
-EFFECT_2="zoompan=z='1.2':x='if(eq(on,1),0,x+1.5)':y='ih/2-(ih/zoom)/2':d=300:s=720x1280"
-EFFECT_3="zoompan=z='1.2':x='if(eq(on,1),iw-iw/zoom,x-1.5)':y='ih/2-(ih/zoom)/2':d=300:s=720x1280"
-
-while [ $total -lt $AUDIO_DURATION ]
-do
-  dur=$((RANDOM % 2 + 4))
-  RAND_NUM=$((RANDOM % 4))
-
-  if [ $RAND_NUM -eq 0 ]; then SELECTED_EFFECT=$EFFECT_0;
-  elif [ $RAND_NUM -eq 1 ]; then SELECTED_EFFECT=$EFFECT_1;
-  elif [ $RAND_NUM -eq 2 ]; then SELECTED_EFFECT=$EFFECT_2;
-  else SELECTED_EFFECT=$EFFECT_3; fi
-
-  curl -L "$IMAGE_ENDPOINT" -o media/images/img$i.jpg
-  ffmpeg -y -loop 1 -i media/images/img$i.jpg -vf "$BASE_SCALE,$SELECTED_EFFECT" -t $dur -c:v libx264 -crf 23 -preset fast -pix_fmt yuv420p segments/seg$i.mp4
-  echo "file 'seg$i.mp4'" >> segments/list.txt
-
-  total=$((total + dur))
-  i=$((i + 1))
-done
-
-echo "✂️ Concatenating & Merging Audio..."
-ffmpeg -f concat -safe 0 -i segments/list.txt -c copy segments/video.mp4
-ffmpeg -y -i segments/video.mp4 -i media/audio/audio.mp3 -c:v copy -c:a aac -shortest final-video.mp4
+echo "🎞️ Generating Professional Video (Motions, Transitions & Overlays)..."
+node generate-video.js
 
 echo "🖼️ Extracting Thumbnail..."
-ffmpeg -y -i final-video.mp4 -vframes 1 -q:v 3 thumbnail.jpg
+# Skip the 0.6s opening fade-in so the thumbnail is bright and crisp
+ffmpeg -y -ss 1 -i final-video.mp4 -vframes 1 -q:v 3 thumbnail.jpg
 
 echo "📺 Converting to HLS & Creating Branded MP4..."
 # 1. HLS Conversion
