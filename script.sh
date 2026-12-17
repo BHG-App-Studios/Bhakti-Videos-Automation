@@ -7,7 +7,7 @@ echo "📁 Creating folders..."
 mkdir -p media/audio media/images segments output_hls output_mp4
 
 echo "🎵 Downloading Random Audio & Setting Image Endpoint..."
-curl -f -D headers.txt -L https://bhakti-media-bot.iemgurpreets.workers.dev/audio -o media/audio/audio.mp3
+curl -D headers.txt -L https://bhakti-media-bot.iemgurpreets.workers.dev/audio -o media/audio/audio.mp3
 
 AUDIO_NAME=$(grep -i '^x-audio-name:' headers.txt | sed 's/x-audio-name: //I' | tr -d '\r')
 AUDIO_NAME=${AUDIO_NAME%.mp3}
@@ -59,7 +59,7 @@ do
   elif [ $RAND_NUM -eq 2 ]; then SELECTED_EFFECT=$EFFECT_2;
   else SELECTED_EFFECT=$EFFECT_3; fi
 
-  curl -f -L "$IMAGE_ENDPOINT" -o media/images/img$i.jpg
+  curl -L "$IMAGE_ENDPOINT" -o media/images/img$i.jpg
   ffmpeg -y -loop 1 -i media/images/img$i.jpg -vf "$BASE_SCALE,$SELECTED_EFFECT" -t $dur -c:v libx264 -crf 23 -preset fast -pix_fmt yuv420p segments/seg$i.mp4
   echo "file 'seg$i.mp4'" >> segments/list.txt
 
@@ -95,12 +95,12 @@ ffmpeg -y -i final-video.mp4 -i logo.png \
   output_mp4/branded.mp4
 
 echo "☁️ Uploading Files to Cloudflare R2..."
-curl -f -X POST -H "X-HLS-Secret: $HLS_SECRET" --data-binary @"thumbnail.jpg" "https://bhakti-app.iemgurpreets.workers.dev/hls/upload?key=Videos-Thumbnail/bot_${TIMESTAMP}.jpg"
-curl -f -X POST -H "X-HLS-Secret: $HLS_SECRET" --data-binary @"final-video.mp4" "https://bhakti-app.iemgurpreets.workers.dev/hls/upload?key=$BASE_KEY.mp4"
-curl -f -X POST -H "X-HLS-Secret: $HLS_SECRET" --data-binary @"output_mp4/branded.mp4" "https://bhakti-app.iemgurpreets.workers.dev/hls/upload?key=$HLS_PREFIX/branded/branded.mp4"
+curl -X POST -H "X-HLS-Secret: $HLS_SECRET" --data-binary @"thumbnail.jpg" "https://bhakti-app.iemgurpreets.workers.dev/hls/upload?key=Videos-Thumbnail/bot_${TIMESTAMP}.jpg"
+curl -X POST -H "X-HLS-Secret: $HLS_SECRET" --data-binary @"final-video.mp4" "https://bhakti-app.iemgurpreets.workers.dev/hls/upload?key=$BASE_KEY.mp4"
+curl -X POST -H "X-HLS-Secret: $HLS_SECRET" --data-binary @"output_mp4/branded.mp4" "https://bhakti-app.iemgurpreets.workers.dev/hls/upload?key=$HLS_PREFIX/branded/branded.mp4"
 
 for file in output_hls/*; do
-  curl -f -X POST -H "X-HLS-Secret: $HLS_SECRET" --data-binary @"$file" "https://bhakti-app.iemgurpreets.workers.dev/hls/upload?key=$HLS_PREFIX/$(basename "$file")"
+  curl -X POST -H "X-HLS-Secret: $HLS_SECRET" --data-binary @"$file" "https://bhakti-app.iemgurpreets.workers.dev/hls/upload?key=$HLS_PREFIX/$(basename "$file")"
 done
 
 echo "🔥 Publishing to Firestore..."
