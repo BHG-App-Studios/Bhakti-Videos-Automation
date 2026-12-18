@@ -38,7 +38,20 @@ async function publish() {
   try {
     const docRef = await db.collection("posts").add(newPost);
     await docRef.update({ postId: docRef.id });
-    console.log("✅ Successfully published to posts! Post ID:", docRef.id);
+
+    // Safely increment postsUploaded (+1) on the author's profileStats
+    const statsRef = db
+      .collection("users")
+      .doc(newPost.postedBy)
+      .collection("userStats")
+      .doc("profileStats");
+
+    await statsRef.set(
+      { postsUploaded: admin.firestore.FieldValue.increment(1) },
+      { merge: true }
+    );
+
+    console.log("✅ Successfully published to posts & incremented postsUploaded! Post ID:", docRef.id);
   } catch (error) {
     console.error("❌ Error publishing to Firestore:", error);
     process.exit(1);
