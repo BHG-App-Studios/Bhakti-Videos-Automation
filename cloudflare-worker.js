@@ -5,7 +5,7 @@ export default {
 
     // Handle both /image and /image/foldername
     if (url.pathname === "/image" || url.pathname.startsWith("/image/")) {
-      return getRandomImage(env, url.pathname)
+      return getRandomImage(env, url.pathname, request)
     }
 
     if (url.pathname === "/audio") {
@@ -22,8 +22,39 @@ export default {
 }
 
 
+async function listAllObjects(bucket, prefix) {
+  const objects = [];
+  let cursor;
+  do {
+    const listed = await bucket.list(cursor ? { prefix, cursor } : { prefix });
+    if (listed.objects?.length) objects.push(...listed.objects);
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor);
+  return objects;
+}
+
+function parseExcludedKeys(request) {
+  const excluded = new Set();
+  const rawHeader = request?.headers?.get("x-exclude-images");
+  if (rawHeader) {
+    try {
+      const parsed = JSON.parse(rawHeader);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (typeof item === "string" && item.trim()) excluded.add(item.trim());
+        }
+      }
+    } catch {
+      for (const part of rawHeader.split(",")) {
+        if (part.trim()) excluded.add(part.trim());
+      }
+    }
+  }
+  return excluded;
+}
+
 // RANDOM IMAGE
-async function getRandomImage(env, pathname) {
+async function getRandomImage(env, pathname, request) {
   let targetPrefix = "Images/";
   let isSpecificFolder = false;
 
@@ -37,14 +68,12 @@ async function getRandomImage(env, pathname) {
     }
   }
 
-  const list = await env.BHAKTI_BUCKET.list({
-    prefix: targetPrefix
-  });
+  const allObjects = await listAllObjects(env.BHAKTI_BUCKET, targetPrefix);
 
   // Folders to exclude when calling the main /image endpoint (add any special folders here)
   const excludedPrefixes = [];
 
-  const validObjects = list.objects.filter(obj => {
+  const validObjects = allObjects.filter(obj => {
     // 1. Filter out directory objects themselves
     if (obj.key.endsWith('/')) return false;
 
@@ -61,8 +90,19 @@ async function getRandomImage(env, pathname) {
     return new Response(`No images found in ${targetPrefix}`, { status: 404 });
   }
 
-  const randomIndex = Math.floor(Math.random() * validObjects.length);
-  const randomFile = validObjects[randomIndex].key;
+  const excludedKeys = parseExcludedKeys(request);
+  const lastImage = request?.headers?.get("x-last-image")?.trim() || "";
+  let pool = excludedKeys.size
+    ? validObjects.filter(obj => !excludedKeys.has(obj.key))
+    : validObjects;
+
+  if (!pool.length) {
+    pool = lastImage ? validObjects.filter(obj => obj.key !== lastImage) : validObjects;
+    if (!pool.length) pool = validObjects;
+  }
+
+  const randomIndex = Math.floor(Math.random() * pool.length);
+  const randomFile = pool[randomIndex].key;
 
   const object = await env.BHAKTI_BUCKET.get(randomFile);
 
@@ -73,6 +113,7 @@ async function getRandomImage(env, pathname) {
   const headers = new Headers();
   object.writeHttpMetadata(headers);
   headers.set("etag", object.httpEtag);
+  headers.set("x-image-name", randomFile);
 
   return new Response(object.body, { headers });
 }
@@ -80,11 +121,9 @@ async function getRandomImage(env, pathname) {
 // RANDOM AUDIO (WITH NAME HEADER)
 async function getRandomAudio(env) {
 
-  const list = await env.BHAKTI_BUCKET.list({
-    prefix: "Audios/"
-  });
+  const allAudios = await listAllObjects(env.BHAKTI_BUCKET, "Audios/");
 
-  const validAudios = list.objects.filter(obj => !obj.key.endsWith("/"));
+  const validAudios = allAudios.filter(obj => !obj.key.endsWith("/"));
 
   if (!validAudios.length) {
     return new Response("No audios found", { status: 404 });

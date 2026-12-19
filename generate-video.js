@@ -274,27 +274,57 @@ function buildTimeline(targetDuration) {
   return { videoRhythm, segments, estimatedDuration: Number(covered.toFixed(2)) };
 }
 
-async function downloadUniqueImage(outPath, lastHash) {
+async function downloadUniqueImage(outPath, state) {
   let chosenBuf = null;
   let chosenHash = null;
+  let chosenName = "";
 
-  // Retry up to 5 times if the endpoint returns the exact same image back-to-back
-  for (let attempt = 1; attempt <= 5; attempt++) {
-    const res = await fetch(IMAGE_ENDPOINT);
+  // Retry across multiple fetches comparing both filename (x-image-name) and SHA-256 hash
+  // so no image repeats within the video until all unique images in the pool are exhausted.
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    const res = await fetch(IMAGE_ENDPOINT, {
+      headers: {
+        "x-exclude-images": JSON.stringify([...state.usedNames]),
+        ...(state.lastName ? { "x-last-image": state.lastName } : {}),
+      },
+    });
     if (!res.ok) {
       throw new Error(`Image fetch failed (${res.status}) from ${IMAGE_ENDPOINT}`);
     }
+    const imgName = (res.headers.get("x-image-name") || "").trim();
     const buf = Buffer.from(await res.arrayBuffer());
     const hash = crypto.createHash("sha256").update(buf).digest("hex");
+
     chosenBuf = buf;
     chosenHash = hash;
-    if (!lastHash || hash !== lastHash) {
+    chosenName = imgName;
+
+    const seenHash = state.usedHashes.has(hash);
+    const seenName = Boolean(imgName && state.usedNames.has(imgName));
+    if (!seenHash && !seenName) {
       break;
+    }
+
+    // Also record the duplicate filename/hash so the next attempt excludes it on the worker
+    if (imgName) state.usedNames.add(imgName);
+    state.usedHashes.add(hash);
+
+    // If all attempts returned already-used images (folder has fewer unique images than segments),
+    // start a fresh cycle while still avoiding an immediate back-to-back repeat.
+    if (attempt === 4) {
+      state.usedNames.clear();
+      state.usedHashes.clear();
+      if (state.lastName) state.usedNames.add(state.lastName);
+      if (state.lastHash) state.usedHashes.add(state.lastHash);
     }
   }
 
   fs.writeFileSync(outPath, chosenBuf);
-  return chosenHash;
+  if (chosenName) state.usedNames.add(chosenName);
+  state.usedHashes.add(chosenHash);
+  state.lastName = chosenName || state.lastName;
+  state.lastHash = chosenHash;
+  return chosenName || chosenHash.slice(0, 12);
 }
 
 function renderSegment(imagePath, seg, outPath) {
@@ -476,12 +506,17 @@ async function run() {
   console.log(`✨ Overlay: ${overlayPath ? `${path.basename(overlayPath)} (ping-pong screen @ ${Math.round(OVERLAY_OPACITY * 100)}%)` : "none (clean)"}`);
 
   const segFiles = [];
-  let lastImgHash = null;
+  const imageState = {
+    usedNames: new Set(),
+    usedHashes: new Set(),
+    lastName: "",
+    lastHash: "",
+  };
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
     const imgPath = path.join(IMAGES_DIR, `img${i + 1}.jpg`);
-    lastImgHash = await downloadUniqueImage(imgPath, lastImgHash);
+    await downloadUniqueImage(imgPath, imageState);
 
     const segFile = path.join(WORK_DIR, `seg_${String(i).padStart(2, "0")}.mp4`);
     const transLabel = seg.transition ? ` -> xfade:${seg.transition} (${seg.transDur}s)` : " (start)";
